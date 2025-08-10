@@ -1,1 +1,97 @@
-spring.application.name=ticketing-service
+spring:
+  application:
+    name: ticketing-service
+  profiles:
+    active: local
+  data:
+    redis:
+      url: redis://localhost:6379
+      timeout: 2000ms
+      lettuce:
+        pool:
+          max-active: 10
+          max-idle: 10
+          min-idle: 1
+          time-between-eviction-runs: 5s
+  jackson:
+    property-naming-strategy: SNAKE_CASE
+    default-property-inclusion: NON_NULL
+
+server:
+  port: 8080
+  servlet:
+    encoding:
+      charset: UTF-8
+      enabled: true
+      force: true
+
+logging:
+  level:
+    com.example.ticketing: DEBUG
+    org.springframework.data.redis: INFO
+    root: INFO
+  pattern:
+    console: "%d{yyyy-MM-dd HH:mm:ss} [%thread] %-5level %logger{36} - %msg%n"
+    file: "%d{yyyy-MM-dd HH:mm:ss} [%thread] %-5level %logger{36} - %msg%n"
+  file:
+    name: logs/ticketing-service.log
+
+# Rate Limiter 설정
+rate-limiter:
+  ticket-purchase:
+    capacity: 10        # 버킷 용량 (토큰 최대 개수)
+    refill-rate: 2      # 초당 토큰 보충 개수
+    window-seconds: 60  # 윈도우 크기 (초)
+  user-request:
+    capacity: 50        # 일반 사용자 요청
+    refill-rate: 10     # 초당 10개 토큰
+    window-seconds: 60
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics,prometheus
+  endpoint:
+    health:
+      show-details: always
+  server:
+    port: 8081
+
+---
+# Docker 환경 설정
+spring:
+  config:
+    activate:
+      on-profile: docker
+  data:
+    redis:
+      url: redis://redis:6379
+
+---
+# Windows 로컬 개발 환경
+spring:
+  config:
+    activate:
+      on-profile: local
+  data:
+    redis:
+      url: redis://localhost:6379
+
+---
+# 대안 설정 (URL 방식이 안 될 경우)
+spring:
+  config:
+    activate:
+      on-profile: alternative
+  data:
+    redis:
+      host: localhost
+      port: 6379
+      database: 0
+      timeout: 2000ms
+      lettuce:
+        pool:
+          max-active: 10
+          max-idle: 10
+          min-idle: 1
