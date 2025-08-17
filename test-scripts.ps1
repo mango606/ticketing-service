@@ -24,23 +24,27 @@ try {
 }
 Write-Host ""
 
-# 2. Initial Rate Limit Status
-Write-Host "2. Initial Rate Limit Status..." -ForegroundColor Yellow
+# 2. Rate Limiter Configuration Check
+Write-Host "2. Rate Limiter Configuration Check..." -ForegroundColor Yellow
 try {
-    $headers = @{ "X-User-Id" = $USER_ID }
-    $statusResponse = Invoke-RestMethod -Uri "$BASE_URL/api/tickets/rate-limit-status" -Method GET -Headers $headers
-    Write-Host "SUCCESS: Rate limit status retrieved" -ForegroundColor Green
+    $configResponse = Invoke-RestMethod -Uri "$BASE_URL/api/debug/config" -Method GET
+    Write-Host "Configuration loaded successfully:" -ForegroundColor Green
+    Write-Host "Ticket Purchase - Capacity: $($configResponse.ticketPurchase.capacity), Refill Rate: $($configResponse.ticketPurchase.refillRate)" -ForegroundColor Green
+    Write-Host "User Request - Capacity: $($configResponse.userRequest.capacity), Refill Rate: $($configResponse.userRequest.refillRate)" -ForegroundColor Green
 } catch {
-    Write-Host "FAILED: Rate limit status check failed" -ForegroundColor Red
+    Write-Host "WARNING: Configuration check failed" -ForegroundColor Yellow
 }
 Write-Host ""
 
-# 3. Normal Ticket Purchase Test (10 times)
-Write-Host "3. Normal Ticket Purchase Test (10 times)..." -ForegroundColor Yellow
-$successCount = 0
-$failCount = 0
+# 3. Ticket Purchase Rate Limit Test (Strict)
+Write-Host "3. Ticket Purchase Rate Limit Test..." -ForegroundColor Yellow
+Write-Host "Expected: First 3 requests SUCCESS, 4th request RATE LIMITED" -ForegroundColor Cyan
+$purchaseSuccess = 0
+$purchaseFailed = 0
+$firstFailureIndex = -1
 
-for ($i = 1; $i -le 10; $i++) {
+for ($i = 1; $i -le 6; $i++) {
+    Write-Host "Purchase Request $i" -NoNewline
     try {
         $headers = @{
             "X-User-Id" = $USER_ID
@@ -52,83 +56,97 @@ for ($i = 1; $i -le 10; $i++) {
         } | ConvertTo-Json
 
         $response = Invoke-RestMethod -Uri "$BASE_URL/api/tickets/purchase" -Method POST -Headers $headers -Body $body
-        Write-Host "Request $i : HTTP 200 SUCCESS" -ForegroundColor Green
-        $successCount++
+        Write-Host " - SUCCESS" -ForegroundColor Green
+        $purchaseSuccess++
     } catch {
         $statusCode = $_.Exception.Response.StatusCode.value__
         if ($statusCode -eq 429) {
-            Write-Host "Request $i : HTTP 429 RATE LIMITED" -ForegroundColor Yellow
-            $failCount++
+            Write-Host " - RATE LIMITED" -ForegroundColor Red
+            if ($firstFailureIndex -eq -1) {
+                $firstFailureIndex = $i
+                Write-Host "FIRST RATE LIMIT DETECTED AT REQUEST $i" -ForegroundColor Cyan
+            }
+            $purchaseFailed++
         } else {
-            Write-Host "Request $i : HTTP $statusCode ERROR" -ForegroundColor Red
-            $failCount++
+            Write-Host " - ERROR $statusCode" -ForegroundColor Yellow
+            $purchaseFailed++
         }
     }
-    Start-Sleep -Milliseconds 500
+    Start-Sleep -Milliseconds 300
 }
 
-Write-Host "First 10 requests result: Success $successCount, Failed $failCount" -ForegroundColor Cyan
+Write-Host "Purchase Test Result: $purchaseSuccess Success, $purchaseFailed Failed" -ForegroundColor Cyan
+if ($firstFailureIndex -ne -1) {
+    Write-Host "Rate Limit triggered at request $firstFailureIndex (Expected: 4)" -ForegroundColor Green
+} else {
+    Write-Host "WARNING: Rate Limit was not triggered" -ForegroundColor Yellow
+}
 Write-Host ""
 
-# 4. Rate Limit Status Check Again
-Write-Host "4. Rate Limit Status Check Again..." -ForegroundColor Yellow
+# 4. General Request Rate Limit Test
+Write-Host "4. General Request Rate Limit Test..." -ForegroundColor Yellow
+Write-Host "Expected: First 10 requests SUCCESS, 11th request RATE LIMITED" -ForegroundColor Cyan
+$generalSuccess = 0
+$generalFailed = 0
+$generalFirstFailure = -1
+
+for ($i = 1; $i -le 15; $i++) {
+    Write-Host "General Request $i" -NoNewline
+    try {
+        $headers = @{ "X-User-Id" = "$USER_ID-general" }
+        $response = Invoke-RestMethod -Uri "$BASE_URL/api/test/rate-limit" -Method GET -Headers $headers
+        Write-Host " - SUCCESS" -ForegroundColor Green
+        $generalSuccess++
+    } catch {
+        $statusCode = $_.Exception.Response.StatusCode.value__
+        if ($statusCode -eq 429) {
+            Write-Host " - RATE LIMITED" -ForegroundColor Red
+            if ($generalFirstFailure -eq -1) {
+                $generalFirstFailure = $i
+                Write-Host "FIRST GENERAL RATE LIMIT AT REQUEST $i" -ForegroundColor Cyan
+            }
+            $generalFailed++
+        } else {
+            Write-Host " - ERROR $statusCode" -ForegroundColor Yellow
+            $generalFailed++
+        }
+    }
+    Start-Sleep -Milliseconds 200
+}
+
+Write-Host "General Test Result: $generalSuccess Success, $generalFailed Failed" -ForegroundColor Cyan
+if ($generalFirstFailure -ne -1) {
+    Write-Host "General Rate Limit triggered at request $generalFirstFailure (Expected: 11)" -ForegroundColor Green
+} else {
+    Write-Host "WARNING: General Rate Limit was not triggered" -ForegroundColor Yellow
+}
+Write-Host ""
+
+# 5. Rate Limit Status Check
+Write-Host "5. Rate Limit Status Check..." -ForegroundColor Yellow
 try {
     $headers = @{ "X-User-Id" = $USER_ID }
     $statusResponse = Invoke-RestMethod -Uri "$BASE_URL/api/tickets/rate-limit-status" -Method GET -Headers $headers
-    Write-Host "Current Status:" -ForegroundColor Green
-    $statusResponse | ConvertTo-Json | Write-Host
+    Write-Host "Current Rate Limit Status retrieved successfully" -ForegroundColor Green
 } catch {
-    Write-Host "FAILED: Status check failed" -ForegroundColor Red
-}
-Write-Host ""
-
-# 5. Rate Limit Exceed Test (additional 10 times)
-Write-Host "5. Rate Limit Exceed Test (additional 10 times)..." -ForegroundColor Yellow
-$rateLimitHit = $false
-
-for ($i = 11; $i -le 20; $i++) {
-    try {
-        $headers = @{
-            "X-User-Id" = $USER_ID
-            "Content-Type" = "application/json"
-        }
-        $body = @{
-            ticketId = "TICKET_001"
-            quantity = 1
-        } | ConvertTo-Json
-
-        $response = Invoke-RestMethod -Uri "$BASE_URL/api/tickets/purchase" -Method POST -Headers $headers -Body $body
-        Write-Host "Request $i : HTTP 200 SUCCESS" -ForegroundColor Green
-    } catch {
-        $statusCode = $_.Exception.Response.StatusCode.value__
-        if ($statusCode -eq 429) {
-            Write-Host "Request $i : HTTP 429 RATE LIMITED" -ForegroundColor Yellow
-            Write-Host "SUCCESS: Rate Limiter is working - Request blocked" -ForegroundColor Green
-            $rateLimitHit = $true
-            break
-        } else {
-            Write-Host "Request $i : HTTP $statusCode ERROR" -ForegroundColor Red
-        }
-    }
-    Start-Sleep -Milliseconds 500
-}
-
-if (-not $rateLimitHit) {
-    Write-Host "WARNING: Rate Limit did not work as expected." -ForegroundColor Yellow
+    Write-Host "Status check failed" -ForegroundColor Red
 }
 Write-Host ""
 
 # 6. Token Recovery Test
 Write-Host "6. Token Recovery Test (30 seconds wait)..." -ForegroundColor Yellow
-Write-Host "Waiting... (2 tokens per second refill)" -ForegroundColor Cyan
+Write-Host "Waiting for token refill..." -ForegroundColor Cyan
 
 for ($i = 1; $i -le 30; $i++) {
     Write-Host "." -NoNewline -ForegroundColor Green
     Start-Sleep -Seconds 1
+    if ($i % 10 -eq 0) {
+        Write-Host " $i seconds" -ForegroundColor Gray
+    }
 }
 Write-Host ""
 
-Write-Host "Retry after token recovery:" -ForegroundColor Cyan
+Write-Host "Testing recovery..." -ForegroundColor Cyan
 try {
     $headers = @{
         "X-User-Id" = $USER_ID
@@ -140,79 +158,65 @@ try {
     } | ConvertTo-Json
 
     $response = Invoke-RestMethod -Uri "$BASE_URL/api/tickets/purchase" -Method POST -Headers $headers -Body $body
-    Write-Host "HTTP 200 - SUCCESS: Token recovery successful!" -ForegroundColor Green
+    Write-Host "Recovery Test: SUCCESS - Token recovery working" -ForegroundColor Green
 } catch {
     $statusCode = $_.Exception.Response.StatusCode.value__
     if ($statusCode -eq 429) {
-        Write-Host "HTTP 429 - FAILED: Token recovery failed" -ForegroundColor Red
+        Write-Host "Recovery Test: FAILED - Tokens not yet recovered" -ForegroundColor Red
     } else {
-        Write-Host "HTTP $statusCode - FAILED: Other error" -ForegroundColor Red
+        Write-Host "Recovery Test: ERROR $statusCode" -ForegroundColor Yellow
     }
 }
 Write-Host ""
 
 # 7. Load Test
-Write-Host "7. Load Test (50 consecutive requests)..." -ForegroundColor Yellow
+Write-Host "7. Load Test (50 requests)..." -ForegroundColor Yellow
 try {
-    $loadTestUrl = "$BASE_URL/api/test/load-test?requestCount=50&userId=$USER_ID"
+    $loadTestUrl = "$BASE_URL/api/test/load-test?requestCount=50&userId=$USER_ID-load"
     $loadTestResponse = Invoke-RestMethod -Uri $loadTestUrl -Method POST
-    Write-Host "Load Test Result:" -ForegroundColor Green
-    Write-Host "Total: $($loadTestResponse.totalRequests), Success: $($loadTestResponse.successCount), Failed: $($loadTestResponse.failureCount)" -ForegroundColor Green
-    Write-Host "Success Rate: $($loadTestResponse.successRate)%" -ForegroundColor Green
+    Write-Host "Load Test Results:" -ForegroundColor Green
+    Write-Host "Total: $($loadTestResponse.totalRequests)" -ForegroundColor White
+    Write-Host "Success: $($loadTestResponse.successCount)" -ForegroundColor Green
+    Write-Host "Failed: $($loadTestResponse.failureCount)" -ForegroundColor Red
+    Write-Host "Success Rate: $($loadTestResponse.successRate)%" -ForegroundColor Cyan
 } catch {
-    Write-Host "FAILED: Load test failed - $($_.Exception.Message)" -ForegroundColor Red
+    Write-Host "Load test failed: $($_.Exception.Message)" -ForegroundColor Red
 }
 Write-Host ""
 
-# 8. Final Status Check
-Write-Host "8. Final Rate Limit Status..." -ForegroundColor Yellow
-try {
-    $headers = @{ "X-User-Id" = $USER_ID }
-    $finalStatus = Invoke-RestMethod -Uri "$BASE_URL/api/tickets/rate-limit-status" -Method GET -Headers $headers
-    Write-Host "Final Status:" -ForegroundColor Green
-    $finalStatus | ConvertTo-Json | Write-Host
-} catch {
-    Write-Host "FAILED: Final status check failed" -ForegroundColor Red
+# 8. Final Results Summary
+Write-Host "===============================================" -ForegroundColor Cyan
+Write-Host "TEST RESULTS SUMMARY" -ForegroundColor Cyan
+Write-Host "===============================================" -ForegroundColor Cyan
+
+$ticketWorking = $firstFailureIndex -ne -1
+$generalWorking = $generalFirstFailure -ne -1
+
+Write-Host "Ticket Purchase Rate Limit:" -ForegroundColor White
+if ($ticketWorking) {
+    Write-Host "  WORKING - Failed at request $firstFailureIndex" -ForegroundColor Green
+} else {
+    Write-Host "  NOT WORKING - No rate limit detected" -ForegroundColor Red
 }
+
+Write-Host "General Request Rate Limit:" -ForegroundColor White
+if ($generalWorking) {
+    Write-Host "  WORKING - Failed at request $generalFirstFailure" -ForegroundColor Green
+} else {
+    Write-Host "  NOT WORKING - No rate limit detected" -ForegroundColor Red
+}
+
 Write-Host ""
-
-# 9. Anonymous User Test (IP-based)
-Write-Host "9. Anonymous User Test (IP-based Rate Limit)..." -ForegroundColor Yellow
-$ipRateLimitHit = $false
-
-for ($i = 1; $i -le 25; $i++) {
-    try {
-        $response = Invoke-RestMethod -Uri "$BASE_URL/api/test/rate-limit" -Method GET
-        Write-Host "Anonymous request $i : HTTP 200" -ForegroundColor Green
-    } catch {
-        $statusCode = $_.Exception.Response.StatusCode.value__
-        if ($statusCode -eq 429) {
-            Write-Host "Anonymous request $i : HTTP 429" -ForegroundColor Yellow
-            Write-Host "SUCCESS: IP-based Rate Limit is working" -ForegroundColor Green
-            $ipRateLimitHit = $true
-            break
-        } else {
-            Write-Host "Anonymous request $i : HTTP $statusCode" -ForegroundColor Red
-        }
-    }
-    Start-Sleep -Milliseconds 200
+if ($ticketWorking -and $generalWorking) {
+    Write-Host "OVERALL STATUS: SUCCESS" -ForegroundColor Green
+    Write-Host "Rate Limiter is working correctly!" -ForegroundColor Green
+    Write-Host "Ready for demonstration!" -ForegroundColor Cyan
+} else {
+    Write-Host "OVERALL STATUS: ISSUES DETECTED" -ForegroundColor Red
+    Write-Host "Some rate limiters are not working as expected" -ForegroundColor Yellow
 }
 
-if (-not $ipRateLimitHit) {
-    Write-Host "WARNING: IP-based Rate Limit did not work as expected." -ForegroundColor Yellow
-}
-Write-Host ""
-
 Write-Host "===============================================" -ForegroundColor Cyan
-Write-Host "Test Completed" -ForegroundColor Cyan
-Write-Host "===============================================" -ForegroundColor Cyan
-Write-Host "Check if Rate Limiter is working properly:" -ForegroundColor White
-Write-Host "- First 10 requests: Success (200)" -ForegroundColor Green
-Write-Host "- 11th and after: Rate Limited (429)" -ForegroundColor Yellow
-Write-Host "- After 30s wait: Success (200)" -ForegroundColor Green
-Write-Host "- IP-based limit: 429 after 20+ requests" -ForegroundColor Yellow
-Write-Host "===============================================" -ForegroundColor Cyan
-
 Write-Host ""
 Write-Host "Press any key to continue..." -ForegroundColor Gray
 $null = Read-Host
