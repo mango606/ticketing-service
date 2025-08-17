@@ -27,7 +27,9 @@ server:
 
 logging:
   level:
-    com.example.ticketing: DEBUG
+    com.example.ticketing: INFO  # INFO로 변경해서 로그 확인
+    com.example.ticketing.interceptor: INFO
+    com.example.ticketing.service: INFO
     org.springframework.data.redis: INFO
     root: INFO
   pattern:
@@ -39,12 +41,12 @@ logging:
 # Rate Limiter 설정
 rate-limiter:
   ticket-purchase:
-    capacity: 10        # 버킷 용량 (토큰 최대 개수)
-    refill-rate: 2      # 초당 토큰 보충 개수
-    window-seconds: 60  # 윈도우 크기 (초)
+    capacity: 3         # 3개로 줄임 (확실한 차단을 위해)
+    refill-rate: 1      # 초당 1개만 보충
+    window-seconds: 60
   user-request:
-    capacity: 50        # 일반 사용자 요청
-    refill-rate: 10     # 초당 10개 토큰
+    capacity: 10        # 10개로 줄임
+    refill-rate: 2      # 초당 2개만 보충
     window-seconds: 60
 
 management:

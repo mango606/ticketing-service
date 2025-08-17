@@ -22,15 +22,13 @@ public class TokenBucketRateLimiter {
 
     /**
      * 요청이 허용되는지 확인
-     * @param key 식별자 (user_id, ip 등)
-     * @param capacity 버킷 용량
-     * @param refillRate 초당 토큰 보충 개수
-     * @param requestedTokens 요청할 토큰 개수 (기본 1개)
-     * @return 허용 여부
      */
     public boolean isAllowed(String key, int capacity, int refillRate, int requestedTokens) {
         String redisKey = "token_bucket:" + key;
         long currentTime = System.currentTimeMillis() / 1000; // 초 단위
+
+        logger.info("Rate limit check - Key: {}, Capacity: {}, RefillRate: {}, RequestedTokens: {}",
+                key, capacity, refillRate, requestedTokens);
 
         try {
             Long result = redisTemplate.execute(
@@ -44,15 +42,52 @@ public class TokenBucketRateLimiter {
 
             boolean allowed = result != null && result == 1;
 
-            logger.debug("Rate limit check - Key: {}, Capacity: {}, RefillRate: {}, RequestedTokens: {}, Allowed: {}",
-                    key, capacity, refillRate, requestedTokens, allowed);
+            logger.info("Rate limit result - Key: {}, Allowed: {}, Result: {}", key, allowed, result);
+
+            // 실패한 경우 강제로 차단하기 위해 false 반환 (Fail Closed)
+            if (result == null) {
+                logger.error("Redis script returned null for key: {}", key);
+                return false; // 에러 시 차단
+            }
 
             return allowed;
         } catch (Exception e) {
             logger.error("Rate limiter error for key: " + key, e);
-            // 에러 발생 시 요청 허용 (Fail Open)
-            return true;
+
+            // 급박한 상황에서는 간단한 in-memory 카운터로 대체
+            return simpleRateLimit(key, capacity);
         }
+    }
+
+    /**
+     * Redis 실패 시 간단한 대체 Rate Limiter
+     */
+    private final java.util.concurrent.ConcurrentHashMap<String, Integer> simpleCounters =
+            new java.util.concurrent.ConcurrentHashMap<>();
+
+    private boolean simpleRateLimit(String key, int capacity) {
+        // 간단한 카운터 기반 Rate Limit
+        int count = simpleCounters.merge(key, 1, Integer::sum);
+
+        logger.warn("Using simple rate limiter - Key: {}, Count: {}, Capacity: {}", key, count, capacity);
+
+        if (count > capacity) {
+            logger.warn("Simple rate limit exceeded - Key: {}, Count: {}", key, count);
+            return false;
+        }
+
+        // 30초마다 카운터 리셋
+        if (count == 1) {
+            new java.util.Timer().schedule(new java.util.TimerTask() {
+                @Override
+                public void run() {
+                    simpleCounters.remove(key);
+                    logger.info("Simple counter reset for key: {}", key);
+                }
+            }, 30000);
+        }
+
+        return true;
     }
 
     /**
@@ -72,6 +107,8 @@ public class TokenBucketRateLimiter {
 
             Integer tokens = values.get(0) != null ? Integer.valueOf(values.get(0).toString()) : null;
             Long lastRefill = values.get(1) != null ? Long.valueOf(values.get(1).toString()) : null;
+
+            logger.debug("Bucket status - Key: {}, Tokens: {}, LastRefill: {}", key, tokens, lastRefill);
 
             return new BucketStatus(tokens, lastRefill);
         } catch (Exception e) {
