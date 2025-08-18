@@ -7,19 +7,31 @@
 ![Redis](https://img.shields.io/badge/Redis-7.0-red)
 ![Docker](https://img.shields.io/badge/Docker-Compose-blue)
 
-
 ## 📺 테스트 영상
 
 > **실제 동작 확인하기**
 >
 > 아래 영상에서 Rate Limiter가 실제로 동작하는 모습을 확인할 수 있습니다.
-> - 🎯 정상 요청 처리 (첫 10번)
-> - ⚠️ Rate Limit 발동 (11번째부터 429 응답)
-> - 🔄 토큰 회복 후 재요청 성공
-> - 📊 실시간 모니터링 화면
+> - 🎫 티켓 구매 테스트: 3번 성공 → 4번째에서 RATE LIMITED 발생
+> - 👤 일반 요청 테스트: 10번 성공 → 11번째에서 RATE LIMITED 발생
+> - ⏰ 토큰 회복 테스트: 30초 대기 후 SUCCESS로 자동 복구
+> - 📊 로드 테스트: 50개 요청 중 10개 성공 (20% 성공률)
 
-[![Rate Limiter](https://img.shields.io/badge/▶️_테스트_영상-보기-red?style=for-the-badge)](https://drive.google.com/file/d/1PS9ELjieZBnQ-BtZRtY_QW4-lq0X54R5/view?usp=sharing)
+[![Rate Limiter](https://img.shields.io/badge/▶️_테스트_영상-보기-red?style=for-the-badge)](https://drive.google.com/file/d/1DLEzJ2gwE_PWXlbBBrnCmrfUVj86kAqh/view?usp=sharing)
 
+### 실제 테스트 결과
+```
+티켓 구매 테스트 (용량: 3개)
+├── Request 1-3: SUCCESS ✅
+└── Request 4: RATE LIMITED ❌ (차단)
+
+일반 요청 테스트 (용량: 10개) 
+├── Request 1-10: SUCCESS ✅
+└── Request 11: RATE LIMITED ❌ (차단)
+
+토큰 회복 테스트
+└── 30초 후: SUCCESS ✅ (토큰 자동 보충)
+```
 
 ## 🚀 주요 특징
 
@@ -27,6 +39,7 @@
 - **버스트 트래픽 허용**: 쌓인 토큰으로 일시적 급증 처리 가능
 - **Redis + Lua 스크립트**: 원자적 연산으로 Race Condition 방지
 - **분산 환경 지원**: 여러 인스턴스에서 일관된 Rate Limiting
+- **Fail Closed 전략**: 시스템 오류 시 안전한 차단으로 보안 강화
 
 ### 📊 Rate Limiter 알고리즘별 특성 비교
 
@@ -46,8 +59,8 @@
 ### 📊 3단계 Rate Limiting 전략
 
 ```
-🎫 티켓 구매: 10개 용량, 초당 2개 보충 (엄격한 제한)
-👤 사용자 요청: 50개 용량, 초당 10개 보충 (여유로운 제한)  
+🎫 티켓 구매: 3개 용량, 초당 1개 보충 (엄격한 제한)
+👤 사용자 요청: 10개 용량, 초당 2개 보충 (여유로운 제한)  
 🌐 IP 기반: 20개 용량, 초당 5개 보충 (익명 사용자)
 ```
 
@@ -68,7 +81,7 @@
 - **Java 17+**
 - **Docker & Docker Compose**
 - **IntelliJ IDEA** (권장)
-- **curl** 또는 **PowerShell** (테스트용)
+- **PowerShell** (테스트용)
 
 ## 🔧 실행 방법
 
@@ -105,63 +118,48 @@ docker run -d -p 6379:6379 --name ticketing-redis redis:7-alpine
 # 또는 IntelliJ에서 TicketingServiceApplication 실행
 ```
 
-## 🧪 API 테스트
+## 🧪 Rate Limiter 테스트
 
-### 자동 테스트 스크립트 (권장)
+### 자동 테스트 스크립트
 
 ```powershell
 # PowerShell 종합 테스트
 .\test-scripts.ps1
 ```
 
-<p align="center">
-  <img src="https://github.com/user-attachments/assets/56fea652-5627-492a-a50b-65a329525530" width="32%" />
-  <img src="https://github.com/user-attachments/assets/9d66ffb9-567b-441b-a634-b7737bf71334" width="32%" />
-  <img src="https://github.com/user-attachments/assets/ba4150da-a97d-4eb2-b95e-664048b8d23a" width="32%" />
-</p>
-
 <details>
 <summary><h3> 수동 API 테스트 </h3></summary>
 
 #### 1. 헬스체크
-```bash
+```powershell
 curl http://localhost:8080/api/health
 # 예상 응답: {"status":"UP","redis":"UP","timestamp":...}
 ```
 
-<img height="400" alt="image" src="https://github.com/user-attachments/assets/73f226a0-e2c5-4a8e-b91c-c1c2990e1394" />
-
-#### 2. 티켓 목록 조회
-```bash
-curl -Headers @{"X-User-Id" = "user123"} http://localhost:8080/api/tickets
+#### 2. Rate Limiter 설정 확인
+```powershell
+curl http://localhost:8080/api/debug/config
+# 예상 응답: {"ticketPurchase":{"capacity":3,"refillRate":1},...}
 ```
 
-<img height="400" alt="image" src="https://github.com/user-attachments/assets/b9823864-a99f-496a-bbc7-7051f020dde1" />
-
 #### 3. 티켓 구매 (Rate Limit 적용)
-```bash
+```powershell
 curl -Method POST -Headers @{"Content-Type"="application/json"; "X-User-Id"="user123"} -Body '{"ticketId": "TICKET_001", "quantity": 1}' http://localhost:8080/api/tickets/purchase
 ```
 
-<img height="400" alt="image" src="https://github.com/user-attachments/assets/ad74e6f5-4fae-4f6c-a39d-75aaaca326bd" />
-
 #### 4. Rate Limit 상태 확인
-```bash
+```powershell
 curl -Headers @{"X-User-Id" = "user123"} http://localhost:8080/api/tickets/rate-limit-status
 ```
 
-<img height="400" alt="image" src="https://github.com/user-attachments/assets/b9163d26-571b-49c5-995b-521ff447b4c0" />
-
-#### 5. 부하 테스트 (Windows)
+#### 5. 연속 요청 테스트
 ```powershell
-# PowerShell에서 연속 요청
-1..20 | ForEach-Object {
-    curl -Headers @{"X-User-Id" = "user123"} http://localhost:8080/api/test/rate-limit
-    Write-Host "Request $_ completed"
+# 5번 연속 요청으로 Rate Limit 확인
+for ($i=1; $i -le 5; $i++) {
+    curl -Method POST -Headers @{"X-User-Id"="test$i"; "Content-Type"="application/json"} -Body '{"ticketId":"TICKET_001","quantity":1}' http://localhost:8080/api/tickets/purchase
+    Write-Host "Request $i completed"
 }
 ```
-
-<img height="800" alt="image" src="https://github.com/user-attachments/assets/dd0b06f9-f624-4a18-8319-f97ebf586637" />
 
 </details>
 
@@ -170,9 +168,9 @@ curl -Headers @{"X-User-Id" = "user123"} http://localhost:8080/api/tickets/rate-
 ### 비즈니스 API
 | Method | Endpoint | 설명 | Rate Limit |
 |--------|----------|------|------------|
-| GET | `/api/tickets` | 티켓 목록 조회 | 일반 (50/min) |
-| POST | `/api/tickets/purchase` | 티켓 구매 | 엄격 (10/min) |
-| GET | `/api/tickets/rate-limit-status` | Rate Limit 상태 | 일반 (50/min) |
+| GET | `/api/tickets` | 티켓 목록 조회 | 일반 (10/min) |
+| POST | `/api/tickets/purchase` | 티켓 구매 | 엄격 (3/min) |
+| GET | `/api/tickets/rate-limit-status` | Rate Limit 상태 | 일반 (10/min) |
 
 ### 모니터링 API
 | Method | Endpoint | 설명 |
@@ -196,12 +194,12 @@ curl -Headers @{"X-User-Id" = "user123"} http://localhost:8080/api/tickets/rate-
 ```yaml
 rate-limiter:
   ticket-purchase:
-    capacity: 10        # 버킷 용량 (토큰 최대 개수)
-    refill-rate: 2      # 초당 토큰 보충 개수
+    capacity: 3         # 버킷 용량 (토큰 최대 개수)
+    refill-rate: 1      # 초당 토큰 보충 개수
     window-seconds: 60  # 윈도우 크기 (초)
   user-request:
-    capacity: 50        # 일반 사용자 요청
-    refill-rate: 10     # 초당 10개 토큰
+    capacity: 10        # 일반 사용자 요청
+    refill-rate: 2      # 초당 2개 토큰
     window-seconds: 60
 
 spring:
@@ -216,6 +214,21 @@ spring:
           min-idle: 1
 ```
 
+### Token Bucket 계산 예시
+
+#### **티켓 구매 시나리오**
+```
+설정: 용량 3개, 초당 1개 보충
+
+초기 상태: [🪙🪙🪙] (3개 토큰)
+Request 1: [🪙🪙🪙] → [🪙🪙] ✅ SUCCESS
+Request 2: [🪙🪙] → [🪙] ✅ SUCCESS  
+Request 3: [🪙] → [] ✅ SUCCESS
+Request 4: [] → [] ❌ RATE LIMITED
+
+30초 후: [] + (30초 × 1개/초) → [🪙🪙🪙] (복구)
+```
+
 ### Redis 데이터 구조별 활용
 
 | 알고리즘 | Redis 자료구조 | 저장 데이터 | 주요 명령어 |
@@ -225,12 +238,11 @@ spring:
 | Fixed Window | String | counter | INCR, EXPIRE |
 | Sliding Window Log | Sorted Set | timestamp logs | ZADD, ZREMRANGEBYSCORE |
 
-<details>
-<summary><h2> 📊 모니터링 </h2></summary>
+## 📊 모니터링
 
-#### Rate Limit 상태 확인
+### Rate Limit 상태 확인
 
-```bash
+```powershell
 # 특정 사용자의 버킷 상태
 curl http://localhost:8080/api/test/bucket-status/user123
 
@@ -238,23 +250,20 @@ curl http://localhost:8080/api/test/bucket-status/user123
 curl http://localhost:8080/api/debug/config
 
 # 부하 테스트 실행
-curl -X POST "http://localhost:8080/api/test/load-test?requestCount=30&userId=user123"
+curl -Method POST "http://localhost:8080/api/test/load-test?requestCount=30&userId=user123"
 ```
 
-#### Spring Boot Actuator
+### Spring Boot Actuator
 
-```bash
+```powershell
 # 애플리케이션 정보
 curl http://localhost:8080/actuator/info
-
-# 메트릭 확인
-curl http://localhost:8080/actuator/metrics
 
 # 상세 헬스체크
 curl http://localhost:8081/actuator/health
 ```
 
-#### Redis 직접 모니터링
+### Redis 직접 모니터링
 
 ```bash
 # Redis CLI 접속
@@ -269,145 +278,60 @@ docker exec -it ticketing-redis redis-cli
 # 실시간 모니터링
 127.0.0.1:6379> MONITOR
 ```
-</details>
 
----
+## 🔥 Rate Limit 시나리오
 
-<details>
-<summary><h2> 🔥 Rate Limit 시나리오 </h2></summary>
+### 시나리오 1: 정상 사용자 (티켓 구매)
 
-```bash
-# 공통 변수 설정
-$BaseUrl = "http://localhost:8080"
-$PurchaseUrl = "$BaseUrl/api/tickets/purchase"
-$PurchaseBody = '{"ticketId": "TICKET_001", "quantity": 1}'
+```powershell
+# 3개 토큰으로 시작, 초당 1개씩 보충
+# 처음 3번은 모두 성공, 4번째부터 차단
+for ($i=1; $i -le 5; $i++) {
+    curl -Method POST -Headers @{"X-User-Id"="normal-user"; "Content-Type"="application/json"} -Body '{"ticketId":"TICKET_001","quantity":1}' http://localhost:8080/api/tickets/purchase
+    Write-Host "Request $i completed"
+}
 ```
 
-### 시나리오 1: 정상 사용자
+**예상 결과:**
+```
+Request 1-3: SUCCESS ✅
+Request 4-5: RATE LIMITED ❌
+```
 
-```bash
+### 시나리오 2: 급격한 트래픽 (일반 요청)
+
+```powershell
 # 10개 토큰으로 시작, 초당 2개씩 보충
-# 처음 10번은 모두 성공
-1..10 | ForEach-Object {
-    $headers = @{"X-User-Id" = "normal-user"; "Content-Type" = "application/json"}
-    curl -Method POST -Headers $headers -Body $PurchaseBody -Uri $PurchaseUrl > $null
-    Write-Host "[OK] Request $_ completed"
-}
-```
-<img height="400" alt="image" src="https://github.com/user-attachments/assets/1a30ca06-e581-484b-9c9e-adae8c5cf751" />
-
-### 시나리오 2: 급격한 트래픽 (콘서트 티켓 오픈)
-
-```bash
-1..20 | ForEach-Object {
-    $headers = @{"X-User-Id" = "heavy-user"; "Content-Type" = "application/json"}
-    try {
-        # -ErrorAction Stop 을 추가하여 실패 시 catch 블록으로 넘김
-        $response = curl -Method POST -Headers $headers -Body $PurchaseBody -Uri $PurchaseUrl -ErrorAction Stop
-        Write-Host "[OK] Request $_ : HTTP $($response.StatusCode)" -ForegroundColor Green
-    } catch {
-        # 실패 시 예외 정보에서 실제 상태 코드를 추출
-        $statusCode = $_.Exception.Response.StatusCode.value__
-        Write-Host "[FAIL] Request $_ : HTTP $statusCode" -ForegroundColor Yellow
-    }
+for ($i=1; $i -le 15; $i++) {
+    curl -Headers @{"X-User-Id"="heavy-user"} http://localhost:8080/api/test/rate-limit
+    Write-Host "Request $i completed"
 }
 ```
 
-<img height="400" alt="image" src="https://github.com/user-attachments/assets/75ea1bca-f5e9-4774-936d-146b7a34b1f6" />
+**예상 결과:**
+```
+Request 1-10: SUCCESS ✅
+Request 11-15: RATE LIMITED ❌
+```
 
 ### 시나리오 3: 토큰 회복 확인
 
-```bash
+```powershell
 # 1단계: 토큰 소진
-$loadTestHeaders = @{"X-User-Id" = "recovery-user"}
-curl -Method POST -Headers $loadTestHeaders -Uri "$BaseUrl/api/test/load-test?requestCount=15"
+curl -Method POST http://localhost:8080/api/test/load-test?requestCount=5&userId=recovery-user
 
-# 2단계: 30초 대기 (2개/초 * 30초 = 60개 토큰 충전)
+# 2단계: 30초 대기 (1개/초 × 30초 = 30개 토큰 충전, 최대 3개)
 Start-Sleep -Seconds 30
 
 # 3단계: 다시 요청 시도
-$recoveryHeaders = @{"X-User-Id" = "recovery-user"; "Content-Type" = "application/json"}
-curl -Method POST -Headers $recoveryHeaders -Body $PurchaseBody -Uri $PurchaseUrl
+curl -Method POST -Headers @{"X-User-Id"="recovery-user"; "Content-Type"="application/json"} -Body '{"ticketId":"TICKET_001","quantity":1}' http://localhost:8080/api/tickets/purchase
 ```
 
-<img height="400" alt="image" src="https://github.com/user-attachments/assets/9de6cdee-1c98-4df2-8b13-e975708c9bca" />
-<img height="400" alt="image" src="https://github.com/user-attachments/assets/252fcdeb-887b-4d5a-a901-8f9dcdc11421" />
-
-### 시나리오 4: 다중 사용자 동시 테스트
-
-```powershell
-# PowerShell 병렬 실행
-1..5 | ForEach-Object {
-    $userId = "sequential-user$_"
-
-    1..15 | ForEach-Object {
-        $headers = @{"X-User-Id" = $userId; "Content-Type" = "application/json"}
-        $body = '{"ticketId": "TICKET_001", "quantity": 1}'
-        $url = "http://localhost:8080/api/tickets/purchase"
-
-        try {
-            Invoke-WebRequest -Method POST -Headers $headers -Body $body -Uri $url > $null
-        } catch {
-            # 에러 발생 시 조용히 처리
-        }
-    }
-    Write-Host "Sequential task for $userId completed."
-}
+**예상 결과:**
 ```
-
-<img height="100" alt="image" src="https://github.com/user-attachments/assets/7993a28f-8b73-4b85-a07c-380414b299de" />
-
-</details>
-
----
-
-<details>
-<summary><h2> 🚨 문제 해결 </h2></summary>
-
-### Redis 연결 문제
-```bash
-# Redis 컨테이너 상태 확인
-docker ps | grep redis
-
-# Redis 로그 확인
-docker logs ticketing-redis
-
-# Redis 재시작
-docker restart ticketing-redis
-
-# 포트 사용 확인
-netstat -an | grep :6379
+Load Test: 3 Success, 2 Failed
+30초 후: SUCCESS ✅ (토큰 회복)
 ```
-
-### Rate Limit 동작하지 않는 경우
-```bash
-# 1단계: 설정값 확인
-curl http://localhost:8080/api/debug/config
-
-# 2단계: Redis 데이터 확인
-docker exec -it ticketing-redis redis-cli
-> KEYS token_bucket:*
-> HGETALL token_bucket:ticket_purchase:user123
-
-# 3단계: 애플리케이션 로그 확인
-docker logs ticketing-service | grep "Rate"
-```
-
-### 포트 충돌 문제
-```bash
-# 포트 사용 프로세스 확인 (Windows)
-netstat -ano | findstr :8080
-
-# 프로세스 종료 (Windows)
-taskkill /PID <PID> /F
-
-# 포트 사용 프로세스 확인 (Linux/Mac)
-lsof -i :8080
-```
-
-</details>
-
----
 
 ## 📈 성능 고려사항
 
@@ -420,7 +344,8 @@ lsof -i :8080
 ### 애플리케이션 성능
 - **비동기 로깅**: 성능 영향 최소화
 - **인터셉터 최적화**: Health check 등 불필요한 경로 제외
-- **예외 처리**: Fail Open으로 서비스 연속성 보장
+- **예외 처리**: Fail Closed로 시스템 보안 강화
+- **백업 Rate Limiter**: Redis 장애 시 in-memory 카운터 사용
 
 ### 예상 성능 지표
 - **동시 사용자**: 1,000명+
@@ -445,6 +370,11 @@ lsof -i :8080
 📊 트래픽: 초당 10,000+ 요청 급증
 🛡️ 대응: Token Bucket이 버스트 허용하면서 시스템 보호
 ✅ 결과: 안정적 서비스 유지 + 공정한 기회 제공
+
+실제 동작:
+- 처음 3번 클릭: 즉시 처리 (버스트 허용)
+- 4번째부터: "잠시만 기다려주세요" 메시지
+- 1분 후: 다시 3번의 기회 제공
 ```
 
 ### 지속적인 새로고침 시나리오
@@ -458,5 +388,6 @@ lsof -i :8080
 ## 📚 참고 자료
 
 - [Token Bucket Algorithm](https://en.wikipedia.org/wiki/Token_bucket)
-- [Spring Boot 3.x Migration Guide](https://github.com/spring-projects/spring-boot/wiki/Spring-Boot-3.0-Migration-Guide)
-- [Rate Limiting Patterns](https://cloud.google.com/architecture/rate-limiting-strategies-techniques)
+- [Spring Boot 3.x Documentation](https://docs.spring.io/spring-boot/docs/current/reference/htmlsingle/)
+- [Redis Lua Scripting](https://redis.io/docs/interact/programmability/lua-api/)
+- [가상면접 사례로 배우는 대규모 시스템 설계 기초](https://www.yes24.com/Product/Goods/102819435)
